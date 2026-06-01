@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+
+<title>Agenda de Cumpleaños</title>
+
+<style>
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: linear-gradient(180deg, #eef2ff, #f8fafc);
+  color: #1f2937;
+  padding: 16px;
+  min-height: 100vh;
+}
+
+.app {
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  background: #ffffff;
+  padding: 20px;
+  border-radius: 20px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 30px;
+  text-align: center;
+}
+
+.subtitulo {
+  margin: 0 0 22px;
+  text-align: center;
+  color: #6b7280;
+  font-size: 16px;
+}
+
+.formulario {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+label {
+  font-size: 15px;
+  font-weight: bold;
+  color: #374151;
+  display: block;
+  margin-bottom: 6px;
+}
+
+input,
+button {
+  font-size: 18px;
+  padding: 15px;
+  border-radius: 12px;
+}
+
+input {
+  width: 100%;
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+}
+
+button {
+  border: none;
+  background: #2563eb;
+  color: white;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.btn-secundario {
+  background: #dc2626;
+  font-size: 14px;
+  padding: 10px 14px;
+  width: auto;
+  min-width: 90px;
+}
+
+.btn-editar {
+  background: #4b5563;
+}
+
+h2 {
+  font-size: 21px;
+  margin: 30px 0 12px;
+}
+
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+li {
+  background: #f9fafb;
+  margin-bottom: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid #e5e7eb;
+  font-size: 17px;
+}
+
+.nombre {
+  font-weight: bold;
+  font-size: 18px;
+}
+
+.fecha {
+  margin-top: 4px;
+  color: #6b7280;
+  font-size: 15px;
+}
+
+.estado {
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #eff6ff;
+  color: #1e40af;
+  font-size: 15px;
+  display: none;
+}
+
+.vacio {
+  color: #6b7280;
+  background: #f3f4f6;
+}
+
+.recordatorio {
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  color: #9a3412;
+  padding: 14px;
+  border-radius: 14px;
+  margin-bottom: 18px;
+  font-weight: bold;
+}
+
+</style>
+</head>
+
+<body>
+
+<main class="app">
+
+<h1>Agenda de cumpleaños</h1>
+
+<p class="subtitulo">
+Lista compartida para todos 🎉
+</p>
+
+<div id="recordatorios"></div>
+
+<form class="formulario" id="formCumple">
+
+<div>
+<label>Nombre</label>
+
+<input
+id="nombre"
+type="text"
+placeholder="Ej: Juan"
+/>
+</div>
+
+<div>
+<label>Fecha</label>
+
+<input
+id="fecha"
+type="text"
+placeholder="DD/MM"
+inputmode="numeric"
+/>
+</div>
+
+<button id="btnGuardar" type="submit">
+Guardar cumpleaños
+</button>
+
+</form>
+
+<div id="estado" class="estado"></div>
+
+<h2>Próximos cumpleaños</h2>
+
+<ul id="lista"></ul>
+
+</main>
+
+<script type="module">
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+
+import {
+getFirestore,
+collection,
+getDocs,
+addDoc,
+deleteDoc,
+doc
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+apiKey: "AIzaSyCce9KgGiTDPKvnpKx1TJ2xe7UQat298XI",
+authDomain: "agenda-cumples.firebaseapp.com",
+projectId: "agenda-cumples",
+storageBucket: "agenda-cumples.firebasestorage.app",
+messagingSenderId: "1070223729632",
+appId: "1:1070223729632:web:db8d222d603895c9c84185"
+};
+
+const app = initializeApp(firebaseConfig);
+
+const db = getFirestore(app);
+
+const PALABRAS_ESPECIALES = [
+"Tio",
+"Martin",
+"Martinez"
+];
+
+const FECHA_ESPECIAL = "18/05";
+
+const SUFIJO_AUTOMATICO = "Come Trabas";
+
+const formCumple = document.getElementById("formCumple");
+const nombreInput = document.getElementById("nombre");
+const fechaInput = document.getElementById("fecha");
+const lista = document.getElementById("lista");
+const estado = document.getElementById("estado");
+const btnGuardar = document.getElementById("btnGuardar");
+const recordatorios = document.getElementById("recordatorios");
+
+let editandoId = null;
+
+function mostrarEstado(mensaje) {
+
+estado.textContent = mensaje;
+
+estado.style.display = "block";
+
+setTimeout(() => {
+estado.style.display = "none";
+}, 3000);
+
+}
+
+function quitarAcentos(texto) {
+
+return texto
+.normalize("NFD")
+.replace(/[\u0300-\u036f]/g, "");
+
+}
+
+function debeAgregarSufijo(nombre, fecha) {
+
+const nombreNormalizado = quitarAcentos(nombre).toLowerCase();
+
+const coincidePalabra = PALABRAS_ESPECIALES.some((palabra) => {
+
+const palabraNormalizada = quitarAcentos(palabra).toLowerCase();
+
+return nombreNormalizado.includes(palabraNormalizada);
+
+});
+
+const coincideFecha = fecha === FECHA_ESPECIAL;
+
+return coincidePalabra || coincideFecha;
+
+}
+
+function aplicarSufijo(nombre, fecha) {
+
+const nombreNormalizado = quitarAcentos(nombre).toLowerCase();
+
+const sufijoNormalizado = quitarAcentos(SUFIJO_AUTOMATICO).toLowerCase();
+
+const yaTieneSufijo =
+nombreNormalizado.includes(sufijoNormalizado);
+
+if (
+debeAgregarSufijo(nombre, fecha)
+&& !yaTieneSufijo
+) {
+
+return `${nombre} ${SUFIJO_AUTOMATICO}`;
+
+}
+
+return nombre;
+
+}
+
+fechaInput.addEventListener("input", function () {
+
+let valor = fechaInput.value.replace(/\D/g, "");
+
+if (valor.length > 4) {
+valor = valor.slice(0, 4);
+}
+
+if (valor.length >= 3) {
+valor = valor.slice(0, 2) + "/" + valor.slice(2);
+}
+
+fechaInput.value = valor;
+
+});
+
+function diasHastaCumple(fecha) {
+
+  const hoy = new Date();
+
+  hoy.setHours(0, 0, 0, 0);
+
+  const [dia, mes] = fecha.split("/").map(Number);
+
+  const cumple = new Date(
+    hoy.getFullYear(),
+    mes - 1,
+    dia
+  );
+
+  cumple.setHours(0, 0, 0, 0);
+
+  if (cumple < hoy) {
+
+    cumple.setFullYear(
+      hoy.getFullYear() + 1
+    );
+
+  }
+
+  return cumple - hoy;
+
+}
+function obtenerFechaHoy() {
+
+const hoy = new Date();
+
+const dia =
+String(hoy.getDate()).padStart(2, "0");
+
+const mes =
+String(hoy.getMonth() + 1).padStart(2, "0");
+
+return `${dia}/${mes}`;
+
+}
+
+async function obtenerCumples() {
+
+const snapshot = await getDocs(
+collection(db, "cumpleanios")
+);
+
+const datos = [];
+
+snapshot.forEach((docItem) => {
+
+datos.push({
+id: docItem.id,
+...docItem.data()
+});
+
+});
+
+datos.sort((a, b) => {
+return diasHastaCumple(a.fecha)
+- diasHastaCumple(b.fecha);
+});
+
+return datos;
+
+}
+
+async function guardarCumple(cumple) {
+
+if (editandoId) {
+
+await deleteDoc(
+doc(db, "cumpleanios", editandoId)
+);
+
+}
+
+await addDoc(
+collection(db, "cumpleanios"),
+cumple
+);
+
+editandoId = null;
+
+}
+
+async function eliminarCumple(id) {
+
+await deleteDoc(
+doc(db, "cumpleanios", id)
+);
+
+mostrarEstado("Cumple eliminado");
+
+cargarPantalla();
+
+}
+
+async function editarCumple(id, nombre, fecha) {
+
+editandoId = id;
+
+nombreInput.value = nombre;
+fechaInput.value = fecha;
+
+btnGuardar.textContent =
+"Actualizar cumpleaños";
+
+window.scrollTo({
+top: 0,
+behavior: "smooth"
+});
+
+}
+
+window.eliminarCumple = eliminarCumple;
+window.editarCumple = editarCumple;
+
+async function mostrarRecordatorios() {
+
+const cumples = await obtenerCumples();
+
+const fechaHoy = obtenerFechaHoy();
+
+const cumpleHoy =
+cumples.filter(c => c.fecha === fechaHoy);
+
+recordatorios.innerHTML = "";
+
+cumpleHoy.forEach((cumple) => {
+
+recordatorios.innerHTML += `
+<div class="recordatorio">
+🎉 Hoy cumple ${cumple.nombre}
+</div>
+`;
+
+});
+
+}
+
+async function mostrarCumples() {
+
+const cumples = await obtenerCumples();
+
+lista.innerHTML = "";
+
+if (cumples.length === 0) {
+
+lista.innerHTML = `
+<li class="vacio">
+No hay cumpleaños guardados.
+</li>
+`;
+
+return;
+
+}
+
+cumples.forEach((cumple) => {
+
+const li = document.createElement("li");
+
+li.innerHTML = `
+<div style="
+display:flex;
+justify-content:space-between;
+align-items:center;
+gap:12px;
+">
+
+<div>
+<div class="nombre">
+${cumple.nombre}
+</div>
+
+<div class="fecha">
+${cumple.fecha}
+</div>
+</div>
+
+<div style="
+display:flex;
+flex-direction:column;
+gap:8px;
+">
+
+<button
+class="btn-secundario btn-editar"
+onclick="editarCumple(
+'${cumple.id}',
+'${cumple.nombre}',
+'${cumple.fecha}'
+)"
+>
+Editar
+</button>
+
+<button
+class="btn-secundario"
+onclick="eliminarCumple('${cumple.id}')"
+>
+Eliminar
+</button>
+
+</div>
+
+</div>
+`;
+
+lista.appendChild(li);
+
+});
+
+}
+
+async function cargarPantalla() {
+
+await mostrarRecordatorios();
+
+await mostrarCumples();
+
+}
+
+formCumple.addEventListener("submit", async function(event) {
+
+event.preventDefault();
+
+let nombre = nombreInput.value.trim();
+
+const fecha = fechaInput.value.trim();
+
+const regexFecha =
+/^(0[1-9]|[12][0-9]|3[01])\/(0[1-9]|1[0-2])$/;
+
+if (!nombre || !regexFecha.test(fecha)) {
+
+alert("Ingresá una fecha válida en formato DD/MM");
+
+return;
+
+}
+
+nombre = aplicarSufijo(nombre, fecha);
+
+await guardarCumple({
+nombre,
+fecha
+});
+
+nombreInput.value = "";
+fechaInput.value = "";
+
+btnGuardar.textContent =
+"Guardar cumpleaños";
+
+mostrarEstado("Cumple guardado");
+
+cargarPantalla();
+
+});
+
+cargarPantalla();
+
+</script>
+
+</body>
+</html>
